@@ -172,6 +172,8 @@ body.night .stars{opacity:1}
 .panel h4{font-family:var(--disp);font-size:1.35em;margin-bottom:.6em;font-weight:400}
 .qrwrap{background:#fff;border-radius:1em;padding:.8em;display:grid;place-items:center}
 .qrwrap img{width:100%;height:auto;image-rendering:pixelated;display:block}
+.lobby-left .qrwrap img{width:auto;max-width:100%;max-height:min(44vh,420px);margin:0 auto}
+.lobby-hero,.lobby-hero>div{min-height:0;overflow:hidden}
 .roomcode{font-family:var(--disp);font-size:3.2em;letter-spacing:.15em;text-align:center;color:var(--gold);line-height:1.1}
 .url{font-size:.8em;color:var(--mute);text-align:center;word-break:break-all}
 .setrow{display:flex;align-items:center;justify-content:space-between;gap:.6em;padding:.45em 0;border-bottom:1px solid #ffffff0d;font-weight:600}
@@ -765,7 +767,8 @@ const App={
     g.style.setProperty('--cols',cols);
     const rows=Math.ceil(n/cols),gap=parseFloat(getComputedStyle(g).rowGap)||10,H=g.clientHeight||600,W=g.clientWidth||900;
     const ch=(H-gap*(rows-1)-8)/rows,cw=(W-gap*(cols-1))/cols;
-    g.style.setProperty('--av',Math.round(Math.max(30,Math.min(110,ch-(pub.phase==='lobby'?44:60),cw*.6)))+'px');
+    const avs=Math.round(Math.max(30,Math.min(110,ch-(pub.phase==='lobby'?44:60),cw*.6)));
+    g.style.setProperty('--av',avs+'px');g.style.gridAutoRows=`minmax(0,${Math.round(Math.min(ch,avs+(pub.phase==='lobby'?64:84)))}px)`;
     if(!list.length){g.innerHTML=`<div class="waiting" style="grid-column:1/-1"><div class="e">👀</div>참가자를 기다리는 중…</div>`;return}
     const tally=pub.tally||{};let maxV=0;Object.entries(tally).forEach(([k,v])=>{if(k!=='skip')maxV=Math.max(maxV,v)});
     const html=list.map(p=>{
