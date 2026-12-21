@@ -120,6 +120,10 @@ input,select{font:inherit;color:inherit}
 .hostbar{position:fixed;left:0;right:0;bottom:0;z-index:40;display:flex;gap:6px;justify-content:center;flex-wrap:wrap;padding:10px 10px calc(10px + env(safe-area-inset-bottom));background:#0a0b10f0;border-top:1px solid var(--line);backdrop-filter:blur(10px)}
 .hostbar .btn{padding:10px 12px;font-size:14px;border-radius:12px}
 .ghost-banner{padding:10px 14px;border-radius:12px;background:#ffffff0c;text-align:center;font-weight:700;color:#c9cbe0}
+#blank{position:fixed;inset:0;z-index:9999;background:#000;display:flex;align-items:center;justify-content:center;text-align:center;color:#8a8a8a;font-size:15px;line-height:1.8;touch-action:manipulation;-webkit-user-select:none;user-select:none}
+#blank .hint{transition:opacity 2.5s;opacity:1;padding:24px}
+#blank.dim .hint{opacity:.06}
+#blank b{color:#cfcfcf}
 .netbanner{position:fixed;top:0;left:0;right:0;z-index:150;padding:8px;text-align:center;font-weight:700;font-size:14px;background:#b8860b;color:#111}
 
 /* night / day backdrops */
@@ -423,12 +427,13 @@ const SFX={ctx:null,on:true,
 /* ---------- 해설 음성 (ElevenLabs 녹음 · Han 내레이터) ---------- */
 const VO={on:true,cache:{},cur:null,vol:1,
   bad:{},
+  wire(a){if(a._w)return;const c=SFX.c();if(!c)return;try{if(!this.bus){const g=c.createGain();g.gain.value=2.6;const k=c.createDynamicsCompressor();k.threshold.value=-22;k.knee.value=18;k.ratio.value=8;k.attack.value=.003;k.release.value=.25;g.connect(k);k.connect(c.destination);this.bus=g}const src=c.createMediaElementSource(a);src.connect(this.bus);a._w=1}catch(e){}},
   preload(){VO_IDS.forEach(id=>{if(this.cache[id])return;const a=new Audio();a.preload='auto';a.onerror=()=>{this.bad[id]=1};a.src='vo/'+id+'.mp3';this.cache[id]=a})},
   play(id,text){if(!this.on||!id)return;this.preload();const a=this.cache[id];
     if(!a||this.bad[id]){if(text)TTS.say(text.replace(/\([^)]*\)/g,''));return}
     try{speechSynthesis.cancel()}catch(e){}
     if(this.cur&&!this.cur.paused&&!this.cur.ended){if(/^join/.test(id))return;try{this.cur.pause()}catch(e){}}
-    try{a.currentTime=0}catch(e){}a.volume=this.vol;this.cur=a;BGM.duck(true);
+    try{a.currentTime=0}catch(e){}a.volume=this.vol;this.wire(a);this.cur=a;BGM.duck(true);
     a.onended=a.onpause=()=>{if(this.cur===a)BGM.duck(false)};
     a.play().catch(()=>BGM.duck(false))},
   stop(){if(this.cur)try{this.cur.pause()}catch(e){}BGM.duck(false)}
@@ -450,8 +455,8 @@ const BGM={vid:store.get('km_bgm',BGM_DEFAULT),player:null,ready:false,on:false,
       onStateChange:e=>{if(e.data===0){e.target.seekTo(0);e.target.playVideo()}this.ui()}}})},
   start(){this.on=true;this.show();if(!this.player)this.load();else if(this.ready)this.player.playVideo();this.ui()},
   toggle(){if(!this.on){this.start();return}this.on=false;if(this.ready)this.player.pauseVideo();this.ui()},
-  setVol(v){this.vol=+v;store.set('km_vol',this.vol);if(this.ready)this.player.setVolume(this.ducked?Math.round(this.vol*.3):this.vol)},
-  duck(d){this.ducked=d;if(this.ready)this.player.setVolume(d?Math.round(this.vol*.3):this.vol)},
+  setVol(v){this.vol=+v;store.set('km_vol',this.vol);if(this.ready)this.player.setVolume(this.ducked?Math.round(this.vol*.15):this.vol)},
+  duck(d){this.ducked=d;if(this.ready)this.player.setVolume(d?Math.round(this.vol*.15):this.vol)},
   ui(){const b=$('#bgm');if(!b)return;b.classList.toggle('paused',!this.on);$('#bgmBtn').textContent=this.on?'⏸':'▶';$('#bgmLabel').textContent=this.err?'BGM 오류':'BGM'}
 };
 $('#bgmVol').addEventListener('input',e=>BGM.setVol(e.target.value));
@@ -832,8 +837,27 @@ const App={
     const pk=!!(me&&me.picked);if(pk&&!this.wasPicked&&!this.isHostDevice()){try{navigator.vibrate&&navigator.vibrate([150,80,150])}catch(e){}this.overlay(`<div class="kicker" style="background:var(--gold);color:#1b1404">🎤 ${pub.phase==='intro'?'자기소개':'발언자'}</div><div class="big" style="font-size:44px">내 차례예요!</div><div class="sub">${pub.phase==='intro'?'일어나서 자기소개를 해 주세요':'의심되는 사람을 지목하세요'}</div>`,'',2600)}this.wasPicked=pk;
     const nl=pub.narr[pub.narr.length-1];
     if(nl&&nl.id!==this.lastNarr){const first=!this.lastNarr;this.lastNarr=nl.id;if(this.isHostDevice()&&!first&&nl.v)VO.play(nl.v,nl.text);this.newNarr=nl}
+    if(this.blankOn){const wk=this.wakeKey(pub,me);if(wk&&wk!==this.lastWk){this.lastWk=wk;this.blank(false,true);return}this.lastWk=wk}
     this.render();
   },
+  blank(on,auto){
+    const ex=document.getElementById('blank');
+    if(!on){this.blankOn=false;ex&&ex.remove();try{this._wl&&this._wl.release()}catch(e){}this._wl=null;if(auto){try{navigator.vibrate&&navigator.vibrate([250,100,250])}catch(e){}toast('내 차례예요! 화면을 켰어요')}this.render();return}
+    if(ex)return;this.blankOn=true;this.lastWk=this.wakeKey(this.pub,this.me);
+    const o=document.createElement('div');o.id='blank';
+    o.innerHTML='<div class="hint">🌙 <b>화면 임시 닫기</b><br>화면을 <b>두 번 탭</b>하면 돌아와요<br><span style="font-size:13px">게임은 계속 연결돼 있어요 · 내 차례가 되면 진동과 함께 자동으로 켜져요</span></div>';
+    let last=0;const back=e=>{e.preventDefault();App.blank(false)};
+    o.addEventListener('dblclick',back);
+    o.addEventListener('touchend',e=>{const t=Date.now();if(t-last<450)back(e);last=t},{passive:false});
+    document.body.appendChild(o);setTimeout(()=>o.classList.add('dim'),4000);
+    this.wakeLock();
+  },
+  async wakeLock(){try{if(this.blankOn&&navigator.wakeLock&&!this._wl){this._wl=await navigator.wakeLock.request('screen');this._wl.addEventListener('release',()=>{this._wl=null})}}catch(e){}},
+  wakeKey(pub,me){if(!pub)return '';const n=pub.phase==='night'&&pub.night?pub.night:null;
+    const mine=n&&me&&me.alive&&((n.step==='mafia'&&me.role==='mafia')||(n.step==='police'&&me.role==='police')||(n.step==='doc'+me.docNo&&me.role==='doctor'));
+    if(me&&me.picked)return 'pick';if(['reveal','end'].includes(pub.phase))return pub.phase+pub.day;
+    if(pub.phase==='vote'&&me&&me.alive)return 'vote'+pub.day;
+    if(n&&n.stage==='open'&&mine)return 'night'+pub.day+n.step;return ''},
   url(code){return location.origin+location.pathname+'?join='+code},
   /* ---- phase effects ---- */
   phaseFx(pub,prev){
@@ -1078,6 +1102,7 @@ const App={
     const top=`<header class="ph-top"><div class="who">${mp?avHTML(mp,36):''}<b>${esc(mp?.name||'')}</b></div>
       ${role&&pub.phase!=='lobby'?`<button class="pill" data-act="peek" style="background:${this.rolePeek?role.c+'44':'#ffffff12'}">${this.rolePeek?role.em+' '+role.name:'🎭 내 역할'}</button>`:''}
       <span class="pill">${pub.day&&!['lobby','end'].includes(pub.phase)?`D${pub.day} `:''}${PHASE[pub.phase]}</span>
+      <button class="pill" data-act="blank" style="background:#ffffff12">🌙 화면 닫기</button>
       ${['lobby','end'].includes(pub.phase)||!pub.timed?'':`<span class="pill timer" data-timer="ph">${pub.paused?'⏸':mmss(pub.remain)}</span>`}</header>`;
     let body='';
     try{body=this.phoneBody(pub,me,P)}catch(e){console.error(e);body='<div class="info">화면을 그리는 중 오류가 났어요. 잠시 후 다시 시도됩니다.</div>'}
@@ -1227,6 +1252,7 @@ const ACT={
   fs(){if(document.fullscreenElement)document.exitFullscreen();else document.documentElement.requestFullscreen?.()},
   net(){const n=App.host?.net||{};const c=App.host?[...App.host.conns.values()]:[];toast(`P2P 서버: ${n.peer} · 릴레이: ${n.mqtt} · 연결 ${c.filter(x=>x.via==='peer').length}명 P2P / ${c.filter(x=>x.via==='mqtt').length}명 릴레이`,5000)},
   flip(){App.flipped=!App.flipped;$('.rolecard')?.classList.toggle('flip',App.flipped)},
+  blank(){App.blank(true)},
   peek(){App.rolePeek=!App.rolePeek;App.render();if(App.rolePeek)setTimeout(()=>{App.rolePeek=false;App.render()},2500)},
   pick(el){App.act({target:el.dataset.id})},
   nom(el){App.act({target:el.dataset.id})},
@@ -1274,6 +1300,18 @@ window.addEventListener('resize',()=>{if(App.view==='tv'&&App.pub){const g=$('#t
 window.addEventListener('beforeunload',e=>{if(App.host&&App.pub&&App.pub.players.length>1){e.preventDefault();e.returnValue=''}});
 
 /* ---------- boot ---------- */
+/* 화면을 껐다 켜거나 앱을 오갔을 때: 바로 다시 연결해서 상태를 되찾음 */
+let _hiddenAt=0;
+function resync(force){
+  const c=App.client;
+  if(c&&c.alive){const stale=!c.via||Date.now()-c.lastState>15000;
+    if(force||stale){clearTimeout(c._rc);c._rc=null;c.retry=0;c.connect()}else c.sendJoin()}
+  if(App.host){try{const p=App.host.peer;if(p&&p.disconnected&&!p.destroyed)p.reconnect()}catch(e){}}
+  App.wakeLock&&App.wakeLock();
+}
+document.addEventListener('visibilitychange',()=>{if(document.hidden){_hiddenAt=Date.now()}else{const away=_hiddenAt?Date.now()-_hiddenAt:0;_hiddenAt=0;resync(away>4000)}});
+window.addEventListener('pageshow',e=>{if(e.persisted)resync(true)});
+window.addEventListener('online',()=>resync(true));
 (function boot(){
   const q=new URLSearchParams(location.search);const j=(q.get('join')||'').toUpperCase();
   if(q.get('bgm')){BGM.vid=q.get('bgm');store.set('km_bgm',BGM.vid)}
