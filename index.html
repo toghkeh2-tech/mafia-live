@@ -725,7 +725,7 @@ class Host{
     this.startDefense(top[0],max,{...t,skip});
   }
   noExec(reason,tally,extra={}){const S=this.S;S.lastExec={day:S.day,id:null,reason,tally,...extra};this.say(reason==='skip'?'noVote':reason==='spared'?'spared':'tie');S.phase='verdict';this.setTimer(7);this.checkWin();this.changed()}
-  startDefense(id,votes,tally){const S=this.S;const p=this.byId(id);S.phase='defense';S.cand=id;S.vInfo={votes,tally};S.votes={};S.cands=null;this.setTimer(S.settings.tDefense||45);this.say('defense',{n:p.name},'exec');this.changed()}
+  startDefense(id,votes,tally){const S=this.S;const p=this.byId(id);S.phase='defense';S.cand=id;S.vInfo={votes,tally};S.votes={};S.cands=null;this.setTimer(S.settings.tDefense||45);this.narr(`${p.name} 님의 최후의 진술 시간입니다. 억울함을 호소해 주세요. 진술이 끝나면 찬반 투표로 처형 여부를 정합니다.`,'exec',null);this.changed()}
   startJudge(){const S=this.S;S.phase='judge';S.votes={};S.flags.early=false;this.setTimer(S.settings.tVote);this.botsJudge();this.changed()}
   resolveJudge(){
     const S=this.S;let y=0,no=0;for(const p of this.voters()){const v=S.votes[p.id];if(v==='yes')y++;else if(v==='no')no++}
