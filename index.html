@@ -467,7 +467,7 @@ $('#bgmVol').addEventListener('input',e=>BGM.setVol(e.target.value));
 class Host{
   constructor(mode,profile,restore){
     this.conns=new Map();this.net={peer:'connecting',mqtt:'connecting'};this.peerTries=0;this.restoring=!!restore;
-    this.S=restore||{code:newCode(),mode,phase:'lobby',day:0,players:[],settings:{mafia:0,doctor:-1,police:-1,kills:0,reveal:true,auto:false,tNight:40,tDay:120,tVote:40,tDefense:45},drawCfg:{from:1,to:0,k:3},draw:null,
+    this.S=restore||{code:newCode(),mode,phase:'lobby',day:0,players:[],settings:{mafia:0,doctor:-1,police:-1,kills:0,reveal:true,auto:false,tNight:40,tDay:120,tVote:40,tDefense:45,winMin:10,pchat:true},drawCfg:{from:1,to:0,k:3},draw:null,
       night:{mafia:{},doctor:null,police:null,decoy:{}},votes:{},lastNight:null,lastExec:null,winner:null,narr:[],seq:0,deadline:0,paused:false,pauseRemain:0,flags:{},hueSeed:Math.floor(Math.random()*360),created:Date.now()};
     this.S.drawCfg=this.S.drawCfg||{from:1,to:0,k:3};const st=this.S.settings;if(st.auto===undefined)st.auto=false;if(typeof st.doctor!=='number')st.doctor=st.doctor===false?0:-1;if(typeof st.police!=='number')st.police=st.police===false?0:-1;if(st.kills===undefined)st.kills=0;
     if(!restore){
@@ -561,6 +561,7 @@ class Host{
   }
   act(p,m){
     const S=this.S;if(!p.alive||p.spectator)return;
+    if(m.kind==='pchat'){this.pchat(p,m.text);return}
     const tgt=m.target&&this.byId(m.target);
     if(S.phase==='night'){
       const n=S.night;if(m.kind==='chat'){this.chat(p,m.text);return}
@@ -573,7 +574,10 @@ class Host{
         const P2=this.policeQuota();
         if(m.kind==='lock'){if((n.police[p.id]||[]).length){n.policeLock[p.id]=!n.policeLock[p.id];this.checkStepDone()}this.changed();return}
         if(!tgt||tgt.role==='police')return;let l=n.police[p.id]||[];l=l.includes(tgt.id)?l.filter(x=>x!==tgt.id):[...l,tgt.id];if(l.length>P2)l=l.slice(-P2);n.police[p.id]=l;n.policeLock[p.id]=false;this.changed();return}
-      if(p.role==='doctor'&&open&&step==='doc'+p.docNo){if(!tgt)return;n.doc[p.docNo]=tgt.id;this.changed();this.checkStepDone();return}
+      if(p.role==='doctor'&&open&&step==='doc'+p.docNo){const q=n.docQ||1;
+        if(q<=1){if(!tgt)return;n.doc[p.docNo]=tgt.id;this.changed();this.checkStepDone();return}
+        if(m.kind==='lock'){if((n.doc[p.docNo]||[]).length){n.docLock[p.docNo]=!n.docLock[p.docNo];this.checkStepDone()}this.changed();return}
+        if(!tgt)return;let l=n.doc[p.docNo]||[];l=l.includes(tgt.id)?l.filter(x=>x!==tgt.id):[...l,tgt.id];if(l.length>q)l=l.slice(-q);n.doc[p.docNo]=l;n.docLock[p.docNo]=false;this.changed();return}
       if(!m.kind)n.decoy[p.id]=m.target;this.changed();
     }else if(S.phase==='day'){
       const d=S.draw;if(!d||!d.picked.includes(p.id)||!tgt||!tgt.alive||tgt.id===p.id)return;
@@ -610,7 +614,7 @@ class Host{
       night:ns,draw:d?{picked:d.picked,noms:d.noms,seq:d.seq,last:d.last}:null,drawCfg:S.drawCfg,
       players:S.players.map(p=>({id:p.id,dn:this.dn(p),name:p.name,avatar:p.avatar,hue:p.hue,alive:p.alive,online:p.online,spectator:!!p.spectator,isHost:!!p.isHost,bot:!!p.bot,cause:p.cause,deathDay:p.deathDay,
         role:(end||(p.revealed&&S.settings.reveal))?p.role:null,docNo:end?p.docNo:undefined,voted:(S.phase==='vote'||S.phase==='judge')&&S.votes[p.id]!==undefined&&p.alive})),
-      narr:S.narr.slice(-6),tally,
+      narr:S.narr.slice(-6),tally,pchat:(S.chats&&S.chats.all||[]).slice(-60),chatOn:S.settings.pchat!==false&&['intro','morning','day','vote','defense','judge','verdict'].includes(S.phase),winReason:S.winReason||null,winMin:this.winMin(),
       lastNight:S.lastNight,lastExec:S.lastExec,winner:S.winner,
       counts:{n:inG.length,mafiaTotal,mafiaAlive:S.phase==='lobby'?0:mafiaAlive,alive:inG.filter(p=>p.alive).length,doctor:cnt('doctor'),police:cnt('police')},
       settings:S.settings,net:this.net};
@@ -622,7 +626,7 @@ class Host{
     if(S.phase==='night'&&n){
       if(p.role==='mafia'){me.picks=n.mafia;me.locks=n.mafiaLock}
       if(p.role==='police'){me.picks=n.police;me.locks=n.policeLock;me.quota=this.policeQuota()}
-      if(p.role==='doctor')me.myDoc=n.doc[p.docNo];
+      if(p.role==='doctor'){me.myDoc=n.doc[p.docNo];me.docQ=n.docQ||1;me.docLocked=!!(n.docLock&&n.docLock[p.docNo])}
       me.myNight=n.decoy[p.id];
     }
     if(S.phase==='vote'||S.phase==='judge')me.myVote=S.votes[p.id];
@@ -645,12 +649,17 @@ class Host{
     const rc=this.roleCounts(ps.length);const order=shuffle(ps);
     order.forEach(p=>{p.role='citizen';p.docNo=null;p.alive=true;p.cause=null;p.revealed=false;p.policeLog=[];p.deathDay=null});
     let k=0;for(let i=0;i<rc.m;i++)order[k++].role='mafia';for(let i=0;i<rc.p;i++)order[k++].role='police';for(let i=0;i<rc.d;i++){order[k].role='doctor';order[k].docNo=i+1;k++}
-    S.gameN=ps.length;S.policeLog=[];S.chats={mafia:[],police:[]};
+    S.gameN=ps.length;S.policeLog=[];S.chats={mafia:[],police:[],all:[]};
     S.day=0;S.winner=null;S.lastNight=null;S.lastExec=null;S.flags={};S.votes={};S.night=null;
     S.phase='reveal';this.setTimer(15);
     this.say('start',{n:ps.length,m:rc.m},'big',`(경찰 ${rc.p}명 · 의사 ${rc.d}명)`);this.changed();
   }
   startIntro(){const S=this.S;S.phase='intro';S.draw={day:S.day,picked:[],noms:{},seq:(S.draw?.seq||0),last:[]};this.setTimer(S.settings.tDay);this.say('intro');this.changed()}
+  pchat(p,text){const S=this.S;text=String(text||'').trim().slice(0,80);if(!text||S.settings.pchat===false)return;
+    if(!['intro','morning','day','vote','defense','judge','verdict'].includes(S.phase))return;
+    const now=Date.now();if(now-(p._lc||0)<700)return;p._lc=now;
+    if(!S.chats)S.chats={mafia:[],police:[]};const c=S.chats.all||(S.chats.all=[]);
+    c.push({id:p.id,name:p.name,avatar:p.avatar,dn:this.dn(p),text,t:now});if(c.length>200)c.splice(0,c.length-200);this.changed()}
   chat(p,text){const S=this.S;text=String(text||'').trim().slice(0,100);if(!text||!['mafia','police'].includes(p.role))return;
     if(S.phase==='night'&&S.night&&S.night.step!==p.role)return;
     const c=S.chats[p.role];c.push({id:p.id,name:p.name,avatar:p.avatar,dn:this.dn(p),text,t:Date.now()});if(c.length>200)c.splice(0,c.length-200);this.changed()}
@@ -658,17 +667,17 @@ class Host{
     const S=this.S;S.day++;S.phase='night';clearTimeout(this._nt);
     const has=r=>this.inGame().some(p=>p.role===r);const hasDoc=k=>this.inGame().some(p=>p.role==='doctor'&&p.docNo===k);
     const steps=['mafia'];if(has('police'))steps.push('police');if(hasDoc(1))steps.push('doc1');if(hasDoc(2))steps.push('doc2');
-    S.night={steps,idx:-1,step:null,stage:'intro',gen:(S.night?.gen||0)+1,kills:this.killsFor(S.day),mafia:{},mafiaLock:{},police:{},policeLock:{},doc:{},decoy:{},resolved:false};
+    S.night={steps,idx:-1,step:null,stage:'intro',gen:(S.night?.gen||0)+1,kills:this.killsFor(S.day),mafia:{},mafiaLock:{},police:{},policeLock:{},doc:{},docLock:{},docQ:Math.max(1,this.alive().filter(p=>p.role==='doctor').length===1?this.killsFor(S.day):1),decoy:{},resolved:false};
     this.setTimer(0);S.deadline=0;
     this.say('night',{d:S.day},'night',S.night.kills>1?`(오늘 밤 마피아는 ${S.night.kills}명을 노립니다)`:'');
     this.nightLater(7500,()=>this.openStep(0));this.botsDecoy();this.changed()}
   nightLater(ms,fn){const S=this.S,g=S.night.gen,day=S.day;clearTimeout(this._nt);this._nt=setTimeout(()=>{if(S.phase==='night'&&S.day===day&&S.night.gen===g&&!S.paused)fn()},ms)}
   stepMembers(step){const a=this.alive();if(step==='mafia')return a.filter(p=>p.role==='mafia');if(step==='police')return a.filter(p=>p.role==='police');if(step==='doc1')return a.filter(p=>p.role==='doctor'&&p.docNo===1);if(step==='doc2')return a.filter(p=>p.role==='doctor'&&p.docNo===2);return[]}
   stepProgress(){const S=this.S,n=S.night;if(!n||!n.step)return{done:0,total:0};const mem=this.stepMembers(n.step);
-    const done=n.step==='mafia'?mem.filter(p=>n.mafiaLock[p.id]).length:n.step==='police'?mem.filter(p=>n.policeLock[p.id]).length:mem.filter(p=>n.doc[p.docNo]).length;return{done,total:mem.length}}
+    const done=n.step==='mafia'?mem.filter(p=>n.mafiaLock[p.id]).length:n.step==='police'?mem.filter(p=>n.policeLock[p.id]).length:mem.filter(p=>(n.docQ||1)>1?n.docLock[p.docNo]:n.doc[p.docNo]).length;return{done,total:mem.length}}
   openStep(i){const S=this.S,n=S.night;n.idx=i;n.step=n.steps[i];n.stage='open';n.gen++;
     const key={mafia:'mafiaOpen',police:'policeOpen',doc1:'doc1Open',doc2:'doc2Open'}[n.step];
-    this.say(key,{k:n.kills,p:this.policeQuota()},'step');
+    this.say(key,{k:n.kills,p:this.policeQuota()},'step',n.step.startsWith('doc')&&(n.docQ||1)>1?`(동료 의사가 없어 ${n.docQ}명까지 살릴 수 있습니다)`:'');
     if(!this.stepMembers(n.step).length)this.nightLater(6000+Math.random()*4000,()=>this.closeStep());
     this.botsStep(n.step);this.changed()}
   checkStepDone(){const S=this.S,n=S.night;if(!n||n.stage!=='open')return;const pr=this.stepProgress();
@@ -693,7 +702,7 @@ class Host{
     const S=this.S,n=S.night;clearTimeout(this._nt);if(n.step==='police'||(!n.policeDone&&n.steps.indexOf('police')>-1&&n.idx>=n.steps.indexOf('police')))this.resolvePolice();
     const cnt={};for(const [m,l] of Object.entries(n.mafia)){if(!this.byId(m)?.alive)continue;(l||[]).forEach(t=>{const tp=this.byId(t);if(tp?.alive&&tp.role!=='mafia')cnt[t]=(cnt[t]||0)+1})}
     const targets=shuffle(Object.keys(cnt)).sort((a,b)=>cnt[b]-cnt[a]).slice(0,n.kills);
-    const saves=new Set(Object.values(n.doc).filter(Boolean));const victims=targets.filter(t=>!saves.has(t));const saved=targets.length-victims.length;
+    const saves=new Set(Object.values(n.doc).flat().filter(Boolean));const victims=targets.filter(t=>!saves.has(t));const saved=targets.length-victims.length;
     victims.forEach(id=>{const v=this.byId(id);v.alive=false;v.cause='night';v.deathDay=S.day});
     S.lastNight={day:S.day,victims,victim:victims[0]||null,saved};
     const names=victims.map(id=>{const v=this.byId(id);return this.dn(v)+'번 '+v.name}).join(', ');
@@ -730,7 +739,11 @@ class Host{
     S.phase='verdict';this.setTimer(15);this.checkWin();this.changed();
   }
   counts(){const a=this.alive();return{m:a.filter(p=>p.role==='mafia').length,a:a.length}}
-  checkWin(){const c=this.counts();if(c.m===0)this.S.winner='town';else if(c.m>=c.a-c.m)this.S.winner='mafia'}
+  winMin(){const S=this.S;const v=S.settings.winMin===undefined?10:+S.settings.winMin;if(!v)return 0;const startTown=this.inGame().filter(p=>p.role&&p.role!=='mafia').length;return startTown>v?v:0}
+  checkWin(){const S=this.S,c=this.counts();const town=c.a-c.m,th=this.winMin();S.winReason=null;
+    if(c.m===0)S.winner='town';
+    else if(c.m>=town)S.winner='mafia';
+    else if(th&&town<th){S.winner='mafia';S.winReason='few'}}
   endGame(){const S=this.S;S.phase='end';S.deadline=0;S.paused=false;this.say(S.winner==='town'?'townWin':'mafiaWin',{},'end');this.changed()}
   advance(){
     const S=this.S;
@@ -785,6 +798,7 @@ class Host{
         want.forEach(t=>this.act(b,{target:t}));this.act(b,{kind:'lock'})}
       else if(step==='police'){const q=this.policeQuota();const seen=new Set((S.policeLog||[]).map(x=>x.id));const pool=al.filter(p=>p.role!=='police'&&!seen.has(p.id));const want=shuffle(pool.length?pool:al.filter(p=>p.role!=='police')).slice(0,q).map(p=>p.id);
         this.chat(b,pick(['저는 '+(this.byId(want[0])?.name||'')+' 조사하고 싶어요','수상한 사람 같이 골라요','좋아요!']));want.forEach(t=>this.act(b,{target:t}));this.act(b,{kind:'lock'})}
+      else if(step.startsWith('doc')&&(n.docQ||1)>1){shuffle(al).slice(0,n.docQ).forEach(t=>this.act(b,{target:t.id}));this.act(b,{kind:'lock'})}
       else{const t=pick(al);if(t)this.act(b,{target:t.id})}
     },2500+i*1500+Math.random()*3000))}
   botsVote(){const S=this.S,day=S.day,rd=S.vround;for(const b of this.alive().filter(p=>p.bot)){setTimeout(()=>{if(S.phase!=='vote'||S.day!==day||S.vround!==rd||!b.alive)return;const others=this.alive().filter(p=>p.id!==b.id&&(b.role!=='mafia'||p.role!=='mafia')&&(!S.cands||S.cands.includes(p.id)));const t=this.voteTally();const lead=Object.entries(t).filter(([k])=>k!=='skip').sort((a,c)=>c[1]-a[1])[0];
@@ -906,7 +920,7 @@ const App={
         else{if(host)SFX.tick();this.overlay(`<div class="kicker">VERDICT</div><div class="big">⚖️ 처형 없음</div><div class="sub">${this.noExecText(le)}</div>`,'',3600)}
         break}
       case 'end':{const w=pub.winner==='town';if(host){w?SFX.win():SFX.lose();this.confetti(w?['#3fd0b0','#f6c453','#fff','#5b8cff']:['#e8394a','#000','#f6c453'])}
-        this.overlay(`<div class="kicker">FINAL</div><div class="big">${w?'🎉 시민 팀 승리!':'🔪 마피아 팀 승리!'}</div><div class="sub">${w?'모든 마피아를 검거했습니다':'마피아가 마을을 장악했습니다'}</div>`,w?'win-town':'win-mafia',5600);break}
+        this.overlay(`<div class="kicker">FINAL</div><div class="big">${w?'🎉 시민 팀 승리!':'🔪 마피아 팀 승리!'}</div><div class="sub">${w?'모든 마피아를 검거했습니다':(pub.winReason==='few'?'시민 팀이 '+pub.winMin+'명 아래로 줄어 마피아가 승리했습니다':'마피아가 마을을 장악했습니다')}</div>`,w?'win-town':'win-mafia',5600);break}
     }
   },
   stepFx(pub,me){const n=pub.night;if(!n||!n.step)return;const I={mafia:['🔪','마피아'],police:['🚓','경찰'],doc1:['💉','의사 1'],doc2:['💉','의사 2']}[n.step];if(!I)return;
@@ -930,11 +944,12 @@ const App={
     else if(this.view==='profile'){if(!a.querySelector('.prof'))a.innerHTML=this.vProfile();}
     else if(this.view==='tv')this.vTV(a);
     else if(this.view==='friend'||this.view==='player'){
-      const ci=$('#chatIn');const keep=ci?{v:ci.value,f:document.activeElement===ci,s:ci.selectionStart}:null;
-      const cl=$('#chatLog');const atBottom=!cl||cl.scrollHeight-cl.scrollTop-cl.clientHeight<40;const st=cl?cl.scrollTop:0;
+      const cid_=$('#pchatIn')?'pchatIn':'chatIn',lid_=$('#pchatLog')?'pchatLog':'chatLog';
+      const ci=$('#'+cid_);const keep=ci?{v:ci.value,f:document.activeElement===ci,s:ci.selectionStart,id:cid_}:null;
+      const cl=$('#'+lid_);const atBottom=!cl||cl.scrollHeight-cl.scrollTop-cl.clientHeight<40;const st=cl?cl.scrollTop:0;
       a.innerHTML=this.vPhone();
-      const ci2=$('#chatIn');if(ci2&&keep){ci2.value=keep.v;if(keep.f){ci2.focus();try{ci2.setSelectionRange(keep.s,keep.s)}catch(e){}}}
-      const cl2=$('#chatLog');if(cl2)cl2.scrollTop=atBottom?cl2.scrollHeight:st;
+      const ci2=keep&&$('#'+keep.id);if(ci2){ci2.value=keep.v;if(keep.f){ci2.focus();try{ci2.setSelectionRange(keep.s,keep.s)}catch(e){}}}
+      const cl2=$('#'+lid_);if(cl2)cl2.scrollTop=atBottom?cl2.scrollHeight:st;
     }
     this.updTimers();
   },
@@ -1044,7 +1059,9 @@ const App={
     g.querySelectorAll('.pc').forEach(e=>{if(!g._seen.has(e.dataset.pid)){g._seen.add(e.dataset.pid);e.style.animation=''}
       const st=e.querySelector('.stamp');if(st){const k=e.dataset.pid+st.textContent;if(g._st.has(k))st.style.animation='none';else g._st.add(k)}});
   },
-  vSide(pub){
+  vSide(pub){const base=this._vSide(pub);if(!pub.chatOn||pub.mode!=='tv')return base;const c=(pub.pchat||[]).slice(-7);
+    return base+`<div class="panel" style="min-height:0;overflow:hidden"><h4>💬 학생 채팅</h4>${c.length?c.map(x=>`<div style="font-size:.85em;margin:.2em 0"><b>${x.dn}번 ${esc(x.name)}</b> ${esc(x.text)}</div>`).join(''):'<p class="mute" style="font-size:.85em">학생들이 휴대폰으로 채팅할 수 있어요</p>'}</div>`},
+  _vSide(pub){
     const P=id=>pub.players.find(p=>p.id===id);const c=pub.counts;
     switch(pub.phase){
       case 'reveal':return `<div class="panel"><h4>🎭 역할 배정 완료</h4>
@@ -1115,6 +1132,8 @@ const App={
       <div class="setrow"><span>💬 토론 시간</span>${sel('tDay',[30,60,90,120,180,240,300],o=>o>=60?(o/60)+'분':o+'초')}</div>
       <div class="setrow"><span>🗳️ 투표 시간</span>${sel('tVote',[20,30,40,60],o=>o+'초')}</div>
       <div class="setrow"><span>🎤 최후의 진술</span>${sel('tDefense',[30,45,60,90],o=>o+'초')}</div>`:''}
+      <div class="setrow"><span>🏴 시민 팀 N명 미만이면 마피아 승리</span>${sel('winMin',[0,5,8,10,12],o=>o?o+'명 미만':'사용 안 함')}</div>
+      <div class="setrow"><span>💬 전체 채팅</span><button class="tgl ${s.pchat!==false?'on':''}" data-act="set" data-k="pchat"></button></div>
       <div class="setrow"><span>🎭 처형 시 정체 공개</span><button class="tgl ${s.reveal?'on':''}" data-act="set" data-k="reveal"></button></div>
     </div>`},
   qrImg(url){if(!window.qrcode)return `<div style="color:#000;padding:2em;font-weight:800">${esc(url)}</div>`;const q=qrcode(0,'M');q.addData(url);q.make();return `<img alt="참여 QR" src="${q.createDataURL(10,2)}">`},
@@ -1133,7 +1152,7 @@ const App={
       <button class="pill" data-act="blank" style="background:#ffffff12">🌙 화면 닫기</button>
       ${['lobby','end'].includes(pub.phase)||!pub.timed?'':`<span class="pill timer" data-timer="ph">${pub.paused?'⏸':mmss(pub.remain)}</span>`}</header>`;
     let body='';
-    try{body=this.phoneBody(pub,me,P)}catch(e){console.error(e);body='<div class="info">화면을 그리는 중 오류가 났어요. 잠시 후 다시 시도됩니다.</div>'}
+    try{body=this.phoneBody(pub,me,P)+this.pchatHTML(pub,me)}catch(e){console.error(e);body='<div class="info">화면을 그리는 중 오류가 났어요. 잠시 후 다시 시도됩니다.</div>'}
     return `${netMsg?`<div class="netbanner">${netMsg} <button class="btn sm" style="margin-left:8px;background:#111;color:#fff;padding:4px 10px" data-act="reconnect">다시 연결</button></div>`:''}<div class="ph">${top}${narr?`<div class="ph-narr"><span class="lb">🎙️</span>${esc(narr.text)}</div>`:''}<main class="ph-main">${body}</main></div>${this.view==='friend'?this.vHostBar(pub):''}`;
   },
   phoneBody(pub,me,P){
@@ -1196,6 +1215,12 @@ const App={
           <div class="info blue">🤝 동료 경찰: ${team.filter(x=>x!==me.id).map(P).filter(Boolean).map(t=>t.dn+'번 '+esc(t.name)+(t.alive?'':' (탈락)')).join(', ')||'없음'}</div>
           ${chatBox('💬 경찰 톡방 (경찰끼리만 보여요)')}${teamPick('police',me.quota,team,false)}${this.policeLogHTML(me.policeLog||[])}`;
       }
+      if(me.role==='doctor'&&n.step==='doc'+me.docNo&&myTurn&&(me.docQ||1)>1){
+        const sel=Array.isArray(me.myDoc)?me.myDoc:[];
+        return `${banner}<div><div class="sec-title" style="color:var(--sky)">💉 의사 ${me.docNo}, 눈을 뜨세요</div><div class="sec-sub">동료 의사가 없어서 오늘 밤은 <b>${me.docQ}명</b>까지 살릴 수 있어요. 나 자신도 고를 수 있어요. 고른 뒤 '결정 완료'를 누르세요.</div></div>
+          <div class="plist">${alive.map(p=>`<button class="pbtn ${sel.includes(p.id)?'sel':''}" data-act="mpick" data-id="${p.id}" style="--h:${p.hue}">${avHTML(p)}<span class="nm"><span class="nb">${p.dn}</span>${esc(p.name)}</span></button>`).join('')}</div>
+          <button class="btn ${me.docLocked?'gold':''} block lockbtn" data-act="mlock" ${sel.length?'':'disabled'}>${me.docLocked?'✅ 결정 완료! (누르면 취소)':`✅ 결정 완료 (${sel.length}/${me.docQ}명 선택)`}</button>`;
+      }
       if(me.role==='doctor'&&n.step==='doc'+me.docNo&&myTurn){
         return `${banner}<div><div class="sec-title" style="color:var(--sky)">💉 의사 ${me.docNo}, 눈을 뜨세요</div><div class="sec-sub">살릴 사람 1명을 고르세요. 나 자신도 고를 수 있어요. 고르면 바로 확정돼요.</div></div>
           ${me.myDoc?`<div class="bigstate"><div class="e">✅</div><h3>${esc(P(me.myDoc)?.name||'')} 님을 지켜요</h3><p>이제 눈을 감아 주세요.</p></div>`:`<div class="plist">${alive.map(p=>`<button class="pbtn" data-act="pick" data-id="${p.id}" style="--h:${p.hue}">${avHTML(p)}<span class="nm"><span class="nb">${p.dn}</span>${esc(p.name)}</span></button>`).join('')}</div>`}`;
@@ -1248,6 +1273,9 @@ const App={
     return `${this.phaseSummary(pub,P)}${me.role==='police'?this.policeLogHTML(me.policeLog||[]):''}
       <div class="sec-sub">생존 ${alive.length}명 · 남은 마피아 ${pub.counts.mafiaAlive}명</div>${grid(players,{tag:p=>this.deadTag(p)})}`;
   },
+  pchatHTML(pub,me){if(!pub.chatOn||!me||pub.mode===undefined)return '';const c=pub.pchat||[];const can=me.alive&&!me.spectator;
+    return `<div class="chat" style="margin-top:6px"><div class="chat-head">💬 전체 채팅 ${can?'':'(관전 중 · 읽기만 가능)'}</div><div class="chat-log" id="pchatLog" style="max-height:230px">${c.length?c.map(x=>`<div class="chat-msg ${x.id===me.id?'mine':''}"><span><b>${x.dn}번 ${esc(x.name)}</b>${esc(x.text)}</span></div>`).join(''):'<div class="mute" style="font-size:13px">아직 대화가 없어요. 먼저 말을 걸어 보세요!</div>'}</div>
+      ${can?`<div class="chat-in"><input id="pchatIn" maxlength="80" placeholder="모두에게 보여요" autocomplete="off" enterkeyhint="send"><button class="btn sm gold" data-act="pchat-send">보내기</button></div>`:''}</div>`},
   deadTag(p){if(p.alive)return '';if(p.cause==='night')return '<span class="tag">💀 희생</span>';const r=p.role&&ROLES[p.role];return r?`<span class="tag" style="background:${r.c}33;color:${r.c}">${p.role==='mafia'?'🔪 마피아':r.name}</span>`:'<span class="tag">처형</span>'},
   policeLogHTML(log){if(!log.length)return '';return `<div class="info blue"><b>🚓 경찰 수사 기록</b>${log.map(l=>{const r=ROLES[l.role]||ROLES[l.mafia?'mafia':'citizen'];return `<div style="margin-top:4px">${l.day}번째 밤 · ${l.dn?l.dn+'번 ':''}${esc(l.avatar)} ${esc(l.name)} → <b style="color:${r.c}">${r.em} ${r.name}</b></div>`}).join('')}</div>`},
   phaseSummary(pub,P){
@@ -1297,6 +1325,7 @@ const ACT={
   nom(el){App.act({target:el.dataset.id})},
   mpick(el){App.act({target:el.dataset.id})},
   mlock(){App.act({kind:'lock'})},
+  'pchat-send'(){const i=$('#pchatIn');const t=(i?.value||'').trim();if(!t)return;App.act({kind:'pchat',text:t});i.value='';i.focus()},
   'chat-send'(){const i=$('#chatIn');const t=(i?.value||'').trim();if(!t)return;App.act({kind:'chat',text:t});i.value='';App._chatKeep='';i.focus()},
   draw(){App.host?.doDraw()},
   'draw-reset'(){if(confirm('이번 토론에서 뽑힌 발언자와 지목을 초기화할까요?'))App.host?.resetDraw()},
@@ -1326,7 +1355,7 @@ document.addEventListener('keydown',e=>{if(!App.host||!App.pub)return;const t=e.
   else if(e.key==='Escape')document.querySelector('.modal')?.remove();
   else if((e.key==='q'||e.key==='Q')&&App.pub.phase!=='lobby')ACT.qr()});
 document.addEventListener('change',e=>{const el=e.target.closest('[data-set]');if(el)App.host?.set(el.dataset.set,el.value)});
-document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='chatIn'&&!e.isComposing){e.preventDefault();ACT['chat-send']()}if(e.key==='Enter'&&e.target.id==='codeIn')ACT['go-join']();if(e.key==='Enter'&&e.target.id==='nameIn')ACT['profile-ok']()});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='chatIn'&&!e.isComposing){e.preventDefault();ACT['chat-send']()}if(e.key==='Enter'&&e.target.id==='pchatIn'&&!e.isComposing){e.preventDefault();ACT['pchat-send']()}if(e.key==='Enter'&&e.target.id==='codeIn')ACT['go-join']();if(e.key==='Enter'&&e.target.id==='nameIn')ACT['profile-ok']()});
 
 function startHost(mode,restore){
   App.view=mode==='tv'?'tv':'friend';
