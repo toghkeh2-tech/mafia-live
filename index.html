@@ -700,7 +700,7 @@ class Host{
     S.lastNight={day:S.day,victims,victim:victims[0]||null,saved,reports:reps};
     const names=victims.map(id=>{const v=this.byId(id);return this.dn(v)+'번 '+v.name}).join(', ');
     if(victims.length)this.say('victim',{n:names},'death',saved?`💉 하지만 의사가 ${saved}명을 살려냈습니다!`:'');else if(saved)this.say('saved',{},'saved');else this.say('quiet');
-    if(reps.length){const day=S.day;setTimeout(()=>{if(S.phase==='morning'&&S.day===day){this.say('report',{},'step','📰 '+reps.map(x=>`${x.dn}번 ${x.name} 님 → ${ROLES[x.role].name}`).join(' · '));this.changed()}},victims.length?9500:5500)}
+    if(reps.length){const day=S.day;setTimeout(()=>{if(S.phase==='morning'&&S.day===day){this.say('report',{},'step','📰 '+reps.map(x=>`${x.dn}번 ${x.name} 님 → ${ROLES[x.role].name}`).join(' · '));if(S.lastNight)S.lastNight.rseq=S.seq;this.changed()}},victims.length?9500:5500)}
     S.phase='morning';this.setTimer(9);this.checkWin();this.changed();
   }
   startDay(){const S=this.S;S.phase='day';S.cand=null;S.cands=null;S.vround=1;S.draw={day:S.day,picked:[],noms:{},seq:(S.draw?.seq||0),last:[]};this.setTimer(S.settings.tDay);const c=this.counts();this.say('day',{},'info',`(생존 ${c.a}명 · 남은 마피아 ${c.m}명)`);this.changed()}
@@ -859,6 +859,7 @@ const App={
     const pk=!!(me&&me.picked);if(pk&&!this.wasPicked&&!this.isHostDevice()){try{navigator.vibrate&&navigator.vibrate([150,80,150])}catch(e){}this.overlay(`<div class="kicker" style="background:var(--gold);color:#1b1404">🎤 ${pub.phase==='intro'?'자기소개':'발언자'}</div><div class="big" style="font-size:44px">내 차례예요!</div><div class="sub">${pub.phase==='intro'?'일어나서 자기소개를 해 주세요':'의심되는 사람을 지목하세요'}</div>`,'',2600)}this.wasPicked=pk;
     const nl=pub.narr[pub.narr.length-1];
     if(nl&&nl.id!==this.lastNarr){const first=!this.lastNarr;this.lastNarr=nl.id;if(this.isHostDevice()&&!first&&nl.v)VO.play(nl.v,nl.text);this.newNarr=nl}
+    const ln0=pub.lastNight,rcur=(ln0&&ln0.rseq)||0;if(this.lastRseq===undefined)this.lastRseq=rcur;else if(rcur&&rcur!==this.lastRseq){this.lastRseq=rcur;this.reportBig(ln0.reports||[])}
     if(this.blankOn){const wk=this.wakeKey(pub,me);if(wk&&wk!==this.lastWk){this.lastWk=wk;this.blank(false,true);return}this.lastWk=wk}
     this.render();
   },
@@ -898,7 +899,6 @@ const App={
       case 'morning':{const ln=pub.lastNight||{};const vs=(ln.victims||(ln.victim?[ln.victim]:[])).map(P).filter(Boolean);
         if(vs.length){if(host)SFX.kill();this.overlay(`<div class="kicker">BREAKING · 속보</div><div class="victims">${vs.map(v=>`<div><div class="av" style="--h:${v.hue}">${esc(v.avatar)}</div><div class="sub" style="color:#fff;font-weight:900;font-size:clamp(20px,2.6vw,46px)">${v.dn}번 ${esc(v.name)}</div></div>`).join('')}</div><div class="sub">어젯밤 마피아의 습격으로 ${vs.length}명이 탈락했습니다${ln.saved?` · 💉 의사가 ${ln.saved}명을 살렸습니다`:''}</div>`,'breaking',6200)}
         else{if(host)SFX.morning();this.overlay(`<div class="kicker" style="background:var(--teal);color:#062">GOOD MORNING</div><div class="big">${ln.saved?'💉 의사가 살렸다!':'☀️ 평화로운 아침'}</div><div class="sub">${ln.saved?'습격이 있었지만 아무도 죽지 않았습니다':'어젯밤엔 아무 일도 없었습니다'}</div>`,'',4200)}
-        if((ln.reports||[]).length){const day=pub.day,rps=ln.reports;setTimeout(()=>{if(this.pub&&this.pub.phase==='morning'&&this.pub.day===day){if(host)SFX.reveal(false);this.overlay(`<div class="kicker" style="background:var(--gold);color:#1b1404">📰 기자 취재 결과</div><div style="display:grid;gap:.5em;margin-top:.4em">${rps.map(x=>{const r=ROLES[x.role];return `<div style="display:flex;align-items:center;justify-content:center;gap:.5em;flex-wrap:wrap"><span style="font-size:clamp(34px,5.4vw,96px);font-weight:900;color:#fff">${x.dn}번 ${esc(x.name)}</span><span style="font-size:clamp(28px,4vw,72px);color:#ddd">님의 직업은</span><span style="font-size:clamp(40px,6.6vw,120px);font-weight:900;color:${r.c}">${r.em} ${r.name}</span></div>`}).join('')}</div>`,'breaking',8000)}},vs.length?9500:5500)}
         break}
       case 'vote':if(host)SFX.vote();this.overlay(pub.vround===2?`<div class="kicker">REVOTE</div><div class="big">🔁 재투표</div><div class="sub">동점자 ${(pub.cands||[]).map(id=>{const q=P(id);return q?q.dn+'번 '+esc(q.name):''}).join(', ')} 중에서 다시 고르세요</div>`:`<div class="kicker">VOTE</div><div class="big">🗳️ 투표 시작!</div><div class="sub">마피아라고 생각하는 사람을 고르세요</div>`,'',2800);break;
       case 'defense':{const c=P(pub.cand);if(host)SFX.tick();this.overlay(`<div class="kicker">LAST WORDS</div><div class="big">🎤 최후의 진술</div><div class="sub">${c?c.dn+'번 '+esc(c.name)+' 님, 억울함을 말해 주세요':''}</div>`,'',3200);break}
@@ -913,6 +913,8 @@ const App={
         this.overlay(`<div class="kicker">FINAL</div><div class="big">${w?'🎉 시민 팀 승리!':'🔪 마피아 팀 승리!'}</div><div class="sub">${w?'모든 마피아를 검거했습니다':(pub.winReason==='few'?'시민 팀이 '+pub.winMin+'명 아래로 줄어 마피아가 승리했습니다':'마피아가 마을을 장악했습니다')}</div>`,w?'win-town':'win-mafia',5600);break}
     }
   },
+  reportBig(rps){if(!rps.length)return;if(this.isHostDevice())SFX.reveal(false);
+    this.overlay(`<div class="kicker" style="background:var(--gold);color:#1b1404">📰 기자 취재 결과</div><div style="display:grid;gap:.5em;margin-top:.4em">${rps.map(x=>{const r=ROLES[x.role];return `<div style="display:flex;align-items:center;justify-content:center;gap:.5em;flex-wrap:wrap"><span style="font-size:clamp(34px,5.4vw,96px);font-weight:900;color:#fff">${x.dn}번 ${esc(x.name)}</span><span style="font-size:clamp(28px,4vw,72px);color:#ddd">님의 직업은</span><span style="font-size:clamp(40px,6.6vw,120px);font-weight:900;color:${r.c}">${r.em} ${r.name}</span></div>`}).join('')}</div>`,'breaking',8000)},
   stepFx(pub,me){const n=pub.night;if(!n)return;const host=this.isHostDevice();
     if(n.stage==='open'){if(host)SFX.tick();
       const mine=me&&me.alive&&['mafia','police','doctor','reporter','prophet'].includes(me.role);
