@@ -345,11 +345,12 @@ const AVATARS=['🐶','🐱','🦊','🐻','🐼','🐨','🐯','🦁','🐮','�
 const BOT_NAMES=['철수','영희','민수','지우','서준','하윤','도윤','서연','시우','지아','하준','수아','예준','유나','주원','채원','지호','소율','건우','다은','우진','윤서','선우','지민','현우','수빈','은우','예린','태윤','가은'];
 const ROLES={
   mafia:{name:'마피아',em:'🔪',team:'mafia',c:'#e8394a',desc:'밤마다 각자 죽일 사람 1명을 몰래 골라요. 동료 마피아가 누구인지는 처음에 알려줘요. 낮에는 시민인 척!'},
-  doctor:{name:'의사',em:'💉',team:'town',c:'#4fc3f7',desc:'밤마다 살릴 사람을 골라요. 마피아가 그 사람을 노리면 살려냅니다. 의사가 혼자 남으면 마피아 수만큼 살릴 수 있어요.'},
+  doctor:{name:'의사',em:'💉',team:'town',c:'#4fc3f7',desc:'밤마다 최대 3명까지 살릴 사람을 골라요. 나 자신도 고를 수 있어요. 마피아가 그 사람을 노리면 살려냅니다.'},
   police:{name:'경찰',em:'🚓',team:'town',c:'#5b8cff',desc:'밤마다 한 명을 골라 정확한 역할을 알아내요. 다른 경찰이 누구인지는 알고 있어요.'},
   reporter:{name:'기자',em:'📰',team:'town',c:'#ffb347',desc:'밤마다 한 명을 지목하면 다음 날 아침 모두에게 그 사람의 직업이 공개돼요. 기자 본인의 정체는 공개되지 않아요.'},
   prophet:{name:'예언자',em:'🔮',team:'town',c:'#b48cff',desc:'밤마다 마피아 1명과 시민팀 2명이 섞인 세 사람의 번호를 받아요. 직접 추리하고 다른 사람들을 설득해야 해요.'},
-  jester:{name:'광대',em:'🃏',team:'jester',c:'#ff7ad9',desc:'마피아에게 죽는 게 아니라 투표로 처형되면 개인 승리! 일부러 수상하게 행동해 보세요. 광대가 이겨도 게임은 계속돼요.'},
+  jester:{name:'광대',em:'🃏',team:'jester',c:'#ff7ad9',desc:'마피아에게 죽는 게 아니라 투표로 처형되면 개인 승리! 일부러 수상하게 행동해 보세요. 광대가 이겨도 게임은 계속돼요. (경찰이 조사하면 광대로, 기자가 조사하면 마피아로 나와요)'},
+  liar:{name:'거짓말쟁이',em:'🤥',team:'town',c:'#9be564',desc:'밤마다 나를 포함해 최대 3명을 골라요. 경찰이나 기자가 그 사람을 조사하면 결과가 뒤집혀요: 마피아가 아닌 사람은 마피아로, 마피아는 시민으로! (광대에게는 효과가 없어요)'},
   citizen:{name:'시민',em:'🙂',team:'town',c:'#3fd0b0',desc:'특별한 능력은 없지만, 토론과 투표로 마피아를 찾아내는 진짜 주인공!'}
 };
 const PHASE={lobby:'대기실',reveal:'역할 확인',intro:'🙋 자기소개',night:'🌙 밤',morning:'☀️ 아침',day:'💬 토론',vote:'🗳️ 투표',defense:'🎤 최후의 진술',judge:'⚖️ 찬반 투표',verdict:'⚖️ 판결',end:'🏁 경기 종료'};
@@ -475,7 +476,7 @@ $('#bgmVol').addEventListener('input',e=>BGM.setVol(e.target.value));
 class Host{
   constructor(mode,profile,restore){
     this.conns=new Map();this.net={peer:'connecting',mqtt:'connecting'};this.peerTries=0;this.restoring=!!restore;
-    this.S=restore||{code:newCode(),mode,phase:'lobby',day:0,players:[],settings:{mafia:0,doctor:-1,police:-1,reporter:-1,prophet:-1,jester:-1,kills:0,reveal:true,auto:false,tNight:60,tDay:120,tVote:40,tDefense:45,winMin:10,pchat:true},drawCfg:{from:1,to:0,k:3},draw:null,
+    this.S=restore||{code:newCode(),mode,phase:'lobby',day:0,players:[],settings:{mafia:0,doctor:-1,police:-1,reporter:-1,prophet:-1,jester:-1,liar:-1,kills:0,reveal:true,auto:false,tNight:60,tDay:120,tVote:40,tDefense:45,winMin:10,pchat:true},drawCfg:{from:1,to:0,k:3},draw:null,
       night:{mafia:{},doctor:null,police:null,decoy:{}},votes:{},lastNight:null,lastExec:null,winner:null,narr:[],seq:0,deadline:0,paused:false,pauseRemain:0,flags:{},hueSeed:Math.floor(Math.random()*360),created:Date.now()};
     this.S.drawCfg=this.S.drawCfg||{from:1,to:0,k:3};const st=this.S.settings;if(st.auto===undefined)st.auto=false;if(typeof st.doctor!=='number')st.doctor=st.doctor===false?0:-1;if(typeof st.police!=='number')st.police=st.police===false?0:-1;if(st.kills===undefined)st.kills=0;
     if(!restore){
@@ -577,7 +578,7 @@ class Host{
       if(this.isActor(p)){
         if(n.stage!=='open')return;
         if(m.kind==='lock'){if((n.pick[p.id]||[]).length){n.lock[p.id]=!n.lock[p.id];this.changed();this.checkNightDone()}else this.changed();return}
-        if(!tgt)return;if(p.role!=='doctor'&&tgt.id===p.id)return;if((p.role==='police'||p.role==='mafia')&&tgt.role===p.role)return;
+        if(!tgt)return;if(p.role!=='doctor'&&p.role!=='liar'&&tgt.id===p.id)return;if((p.role==='police'||p.role==='mafia')&&tgt.role===p.role)return;
         const q=this.quota(p);let l=n.pick[p.id]||[];
         if(q<=1)l=[tgt.id];else{l=l.includes(tgt.id)?l.filter(x=>x!==tgt.id):[...l,tgt.id];if(l.length>q)l=l.slice(-q)}
         n.pick[p.id]=l;n.lock[p.id]=false;this.changed();return}
@@ -619,7 +620,7 @@ class Host{
         role:(end||(p.revealed&&S.settings.reveal))?p.role:null,docNo:end?p.docNo:undefined,voted:(S.phase==='vote'||S.phase==='judge')&&S.votes[p.id]!==undefined&&p.alive})),
       narr:S.narr.slice(-6),tally,pchat:(S.chats&&S.chats.all||[]).slice(-60),chatOn:S.settings.pchat!==false&&['intro','morning','day','vote','defense','judge','verdict'].includes(S.phase),winReason:S.winReason||null,winMin:this.winMin(),
       lastNight:S.lastNight,lastExec:S.lastExec,winner:S.winner,reports:(S.reportLog||[]).slice(-12),jesterWins:S.jesterWins||[],
-      counts:{n:inG.length,mafiaTotal,mafiaAlive:S.phase==='lobby'?0:mafiaAlive,alive:inG.filter(p=>p.alive).length,doctor:cnt('doctor'),police:cnt('police'),reporter:cnt('reporter'),prophet:cnt('prophet'),jester:cnt('jester')},
+      counts:{n:inG.length,mafiaTotal,mafiaAlive:S.phase==='lobby'?0:mafiaAlive,alive:inG.filter(p=>p.alive).length,doctor:cnt('doctor'),police:cnt('police'),reporter:cnt('reporter'),prophet:cnt('prophet'),jester:cnt('jester'),liar:cnt('liar')},
       settings:S.settings,net:this.net};
   }
   meFor(p){
@@ -637,22 +638,22 @@ class Host{
   roleCounts(n){const s=this.S.settings;
     const pk=(v,auto)=>typeof v==='number'&&v>=0?v:auto;
     const autoM=n<=5?1:n<=12?2:3;let m=s.mafia||autoM;m=Math.max(1,Math.min(m,Math.floor((n-1)/2)));
-    let p=pk(s.police,n>=18?2:n>=5?1:0),d=pk(s.doctor,n>=18?2:n>=4?1:0),r=pk(s.reporter,n>=18?2:n>=10?1:0),pr=pk(s.prophet,n>=18?2:n>=10?1:0),j=pk(s.jester,n>=18?2:n>=10?1:0);
-    while(m+p+d+r+pr+j>n-1){if(j>0)j--;else if(pr>0)pr--;else if(r>0)r--;else if(d>0)d--;else if(p>0)p--;else break}
-    return{m,p,d,r,pr,j}}
-  isActor(p){return ['mafia','police','doctor','reporter'].includes(p.role)}
+    let p=pk(s.police,n>=18?2:n>=5?1:0),d=pk(s.doctor,n>=18?2:n>=4?1:0),r=pk(s.reporter,n>=18?2:n>=10?1:0),pr=pk(s.prophet,n>=18?2:n>=10?1:0),j=pk(s.jester,n>=18?2:n>=10?1:0),l=pk(s.liar,n>=18?2:n>=10?1:0);
+    while(m+p+d+r+pr+j+l>n-1){if(l>0)l--;else if(j>0)j--;else if(pr>0)pr--;else if(r>0)r--;else if(d>0)d--;else if(p>0)p--;else break}
+    return{m,p,d,r,pr,j,l}}
+  isActor(p){return ['mafia','police','doctor','reporter','liar'].includes(p.role)}
   actors(){return this.alive().filter(p=>this.isActor(p))}
-  quota(p){const n=this.S.night;return p.role==='doctor'?((n&&n.docQ)||1):1}
+  quota(p){return (p.role==='doctor'||p.role==='liar')?3:1}
   start(){
     const S=this.S;S.players.forEach(p=>{p.spectator=false});
     const ps=this.inGame();if(ps.length<4){toast('최소 4명이 필요해요');return}
     const rc=this.roleCounts(ps.length);const order=shuffle(ps);
     order.forEach(p=>{p.role='citizen';p.docNo=null;p.alive=true;p.cause=null;p.revealed=false;p.policeLog=[];p.deathDay=null});
-    let k=0;const give=(r,c)=>{for(let i=0;i<c;i++){order[k].role=r;if(r==='doctor')order[k].docNo=i+1;k++}};give('mafia',rc.m);give('police',rc.p);give('doctor',rc.d);give('reporter',rc.r);give('prophet',rc.pr);give('jester',rc.j);
+    let k=0;const give=(r,c)=>{for(let i=0;i<c;i++){order[k].role=r;if(r==='doctor')order[k].docNo=i+1;k++}};give('mafia',rc.m);give('police',rc.p);give('doctor',rc.d);give('reporter',rc.r);give('prophet',rc.pr);give('jester',rc.j);give('liar',rc.l);
     S.gameN=ps.length;S.policeLog=[];S.reportLog=[];S.jesterWins=[];S.vision={};S.chats={mafia:[],police:[],all:[]};
     S.day=0;S.winner=null;S.lastNight=null;S.lastExec=null;S.flags={};S.votes={};S.night=null;
     S.phase='reveal';this.setTimer(15);
-    this.say('start',{n:ps.length,m:rc.m},'big',`(경찰 ${rc.p} · 의사 ${rc.d} · 기자 ${rc.r} · 예언자 ${rc.pr} · 광대 ${rc.j})`);this.changed();
+    this.say('start',{n:ps.length,m:rc.m},'big',`(경찰 ${rc.p} · 의사 ${rc.d} · 기자 ${rc.r} · 예언자 ${rc.pr} · 광대 ${rc.j} · 거짓말쟁이 ${rc.l})`);this.changed();
   }
   startIntro(){const S=this.S;S.phase='intro';S.draw={day:S.day,picked:[],noms:{},seq:(S.draw?.seq||0),last:[]};this.setTimer(S.settings.tDay);this.say('intro');this.changed()}
   pchat(p,text){const S=this.S;text=String(text||'').trim().slice(0,80);if(!text||S.settings.pchat===false)return;
@@ -666,7 +667,7 @@ class Host{
   startNight(){
     const S=this.S;S.day++;S.phase='night';clearTimeout(this._nt);
     const al=this.alive();const mAlive=al.filter(p=>p.role==='mafia').length;const docs=al.filter(p=>p.role==='doctor').length;
-    S.night={stage:'intro',gen:(S.night?.gen||0)+1,pick:{},lock:{},decoy:{},sdl:0,docQ:docs===1?Math.max(1,mAlive):1,resolved:false};
+    S.night={stage:'intro',gen:(S.night?.gen||0)+1,pick:{},lock:{},decoy:{},sdl:0,docQ:3,resolved:false};
     if(!S.vision)S.vision={};
     al.filter(p=>p.role==='prophet').forEach(p=>{const ms=shuffle(al.filter(x=>x.role==='mafia'));let ts=shuffle(al.filter(x=>x.role!=='mafia'&&x.role!=='jester'&&x.id!==p.id));if(ts.length<2)ts=shuffle(al.filter(x=>x.role!=='mafia'&&x.id!==p.id));
       S.vision[p.id]={day:S.day,ids:shuffle([...ms.slice(0,1),...ts.slice(0,2)]).map(x=>x.id)}});
@@ -681,9 +682,12 @@ class Host{
   nightSlots(){const n=this.S.night;if(!n)return[];return this.actors().map(p=>({sel:(n.pick[p.id]||[]).length>0,lock:!!n.lock[p.id]}))}
   stepRemain(){const S=this.S,n=S.night;if(!n||n.stage!=='open'||!n.sdl)return null;return S.paused?(n.sdlRem||0):Math.max(0,n.sdl-Date.now())}
   checkNightDone(){const n=this.S.night;if(!n||n.stage!=='open')return;const a=this.actors();if(a.length&&a.every(p=>n.lock[p.id]))this.nightLater(1500,()=>this.endNight())}
+  liarSet(){const n=this.S.night,st=new Set();if(!n)return st;for(const l of this.alive().filter(x=>x.role==='liar'))for(const id of (n.pick[l.id]||[]))st.add(id);return st}
+  appear(t,by){if(t.role==='jester')return by==='police'?'jester':'mafia';
+    if(this.liarSet().has(t.id))return t.role==='mafia'?'citizen':'mafia';return t.role}
   resolvePolice(){const S=this.S,n=S.night;if(n.policeDone)return;n.policeDone=true;
     for(const p of this.alive().filter(x=>x.role==='police')){for(const id of (n.pick[p.id]||[])){const t=this.byId(id);if(!t||(S.policeLog||[]).some(l=>l.day===S.day&&l.id===t.id))continue;
-      S.policeLog.push({day:S.day,id:t.id,name:t.name,avatar:t.avatar,hue:t.hue,dn:this.dn(t),role:t.role,mafia:t.role==='mafia'})}}}
+      S.policeLog.push({day:S.day,id:t.id,name:t.name,avatar:t.avatar,hue:t.hue,dn:this.dn(t),role:this.appear(t,'police'),mafia:this.appear(t,'police')==='mafia'})}}}
   endNight(){const S=this.S,n=S.night;if(!n||n.stage==='done'||S.phase!=='night')return;clearTimeout(this._nt);n.stage='done';n.sdl=0;n.gen++;this.resolvePolice();
     this.say('nightDone',{},'night');if(S.settings.auto)this.setTimer(3);this.changed()}
   nightSkip(){const S=this.S,n=S.night;if(!n)return;clearTimeout(this._nt);
@@ -694,7 +698,7 @@ class Host{
     const targets=[...new Set(al.filter(p=>p.role==='mafia').flatMap(p=>n.pick[p.id]||[]))].filter(t=>this.byId(t)?.alive);
     const saves=new Set(al.filter(p=>p.role==='doctor').flatMap(p=>n.pick[p.id]||[]));
     const victims=targets.filter(t=>!saves.has(t));const saved=targets.length-victims.length;
-    const reps=[];for(const r of al.filter(p=>p.role==='reporter')){const t=this.byId((n.pick[r.id]||[])[0]);if(t&&!reps.some(x=>x.id===t.id))reps.push({day:S.day,id:t.id,name:t.name,avatar:t.avatar,hue:t.hue,dn:this.dn(t),role:t.role})}
+    const reps=[];for(const r of al.filter(p=>p.role==='reporter')){const t=this.byId((n.pick[r.id]||[])[0]);if(t&&!reps.some(x=>x.id===t.id))reps.push({day:S.day,id:t.id,name:t.name,avatar:t.avatar,hue:t.hue,dn:this.dn(t),role:this.appear(t,'reporter')})}
     victims.forEach(id=>{const v=this.byId(id);v.alive=false;v.cause='night';v.deathDay=S.day});
     S.reportLog=(S.reportLog||[]).concat(reps);
     S.lastNight={day:S.day,victims,victim:victims[0]||null,saved,reports:reps};
@@ -730,7 +734,7 @@ class Host{
     this.say('verdictIntro',{n:p.name},'exec');
     if(p.role==='jester'){S.jesterWins=S.jesterWins||[];S.jesterWins.push({id:p.id,name:p.name,day:S.day});S.lastExec.jester=true}
     const key=!S.settings.reveal?'hidden':({mafia:'execMafia',doctor:'execDoctor',police:'execPolice',reporter:'execReporter',prophet:'execProphet',jester:'execJester'})[p.role]||'execCitizen';
-    const day=S.day;clearTimeout(this._vt);this._vt=setTimeout(()=>{if(S.phase==='verdict'&&S.day===day){this.say(key,{n:p.name},p.role==='mafia'?'caught':'exec',p.role==='jester'&&S.settings.reveal?'(🃏 광대 개인 승리! 게임은 계속됩니다)':'');this.changed()}},4300);
+    const day=S.day;clearTimeout(this._vt);this._vt=setTimeout(()=>{if(S.phase==='verdict'&&S.day===day){if(p.role==='liar'&&S.settings.reveal)this.narr(`${p.name} 님의 정체는, 거짓말쟁이였습니다! 시민 팀이었습니다.`,'exec',null);else this.say(key,{n:p.name},p.role==='mafia'?'caught':'exec',p.role==='jester'&&S.settings.reveal?'(🃏 광대 개인 승리! 게임은 계속됩니다)':'');this.changed()}},4300);
     S.phase='verdict';this.setTimer(15);this.checkWin();this.changed();
   }
   counts(){const a=this.alive();return{m:a.filter(p=>p.role==='mafia').length,a:a.length}}
@@ -877,7 +881,7 @@ const App={
   },
   async wakeLock(){try{if(this.blankOn&&navigator.wakeLock&&!this._wl){this._wl=await navigator.wakeLock.request('screen');this._wl.addEventListener('release',()=>{this._wl=null})}}catch(e){}},
   wakeKey(pub,me){if(!pub)return '';const n=pub.phase==='night'&&pub.night?pub.night:null;
-    const mine=n&&me&&me.alive&&['mafia','police','doctor','reporter','prophet'].includes(me.role);
+    const mine=n&&me&&me.alive&&['mafia','police','doctor','reporter','prophet','liar'].includes(me.role);
     if(me&&me.picked)return 'pick';if(['reveal','end'].includes(pub.phase))return pub.phase+pub.day;
     if(pub.phase==='vote'&&me&&me.alive)return 'vote'+pub.day+(pub.vround||1);
     if(pub.phase==='defense'&&me&&me.id===pub.cand)return 'defense'+pub.day;
@@ -917,7 +921,7 @@ const App={
     this.overlay(`<div class="kicker" style="background:var(--gold);color:#1b1404">📰 기자 취재 결과</div><div style="display:grid;gap:.5em;margin-top:.4em">${rps.map(x=>{const r=ROLES[x.role];return `<div style="display:flex;align-items:center;justify-content:center;gap:.5em;flex-wrap:wrap"><span style="font-size:clamp(34px,5.4vw,96px);font-weight:900;color:#fff">${x.dn}번 ${esc(x.name)}</span><span style="font-size:clamp(28px,4vw,72px);color:#ddd">님의 직업은</span><span style="font-size:clamp(40px,6.6vw,120px);font-weight:900;color:${r.c}">${r.em} ${r.name}</span></div>`}).join('')}</div>`,'breaking',8000)},
   stepFx(pub,me){const n=pub.night;if(!n)return;const host=this.isHostDevice();
     if(n.stage==='open'){if(host)SFX.tick();
-      const mine=me&&me.alive&&['mafia','police','doctor','reporter','prophet'].includes(me.role);
+      const mine=me&&me.alive&&['mafia','police','doctor','reporter','prophet','liar'].includes(me.role);
       if(this.view==='tv')this.overlay(`<div class="big" style="font-size:clamp(40px,6vw,110px)">🌙 능력 사용 시간</div><div class="sub">모두 고개를 숙이고, 조용히 휴대폰으로 선택하세요</div>`,'nightov',2800);
       }
     else if(n.stage==='done'&&this.view==='tv')this.overlay(`<div class="big" style="font-size:clamp(36px,5vw,90px)">🌅 모든 선택 완료</div><div class="sub">고개를 들어 주세요</div>`,'nightov',2200)},
@@ -1055,7 +1059,7 @@ const App={
     const P=id=>pub.players.find(p=>p.id===id);const c=pub.counts;
     switch(pub.phase){
       case 'reveal':return `<div class="panel"><h4>🎭 역할 배정 완료</h4>
-        <div class="bars">${[['mafia',c.mafiaTotal],['police',c.police],['doctor',c.doctor],['reporter',c.reporter],['prophet',c.prophet],['jester',c.jester],['citizen',c.n-c.mafiaTotal-c.doctor-c.police-c.reporter-c.prophet-c.jester]].filter(x=>x[1]).map(([k,v])=>`<div class="setrow"><span>${ROLES[k].em} ${ROLES[k].name}</span><b style="color:${ROLES[k].c}">${v}명</b></div>`).join('')}</div></div>
+        <div class="bars">${[['mafia',c.mafiaTotal],['liar',c.liar],['police',c.police],['doctor',c.doctor],['reporter',c.reporter],['prophet',c.prophet],['jester',c.jester],['citizen',c.n-c.mafiaTotal-c.doctor-c.police-c.reporter-c.prophet-c.jester-(c.liar||0)]].filter(x=>x[1]).map(([k,v])=>`<div class="setrow"><span>${ROLES[k].em} ${ROLES[k].name}</span><b style="color:${ROLES[k].c}">${v}명</b></div>`).join('')}</div></div>
         <div class="panel" style="text-align:center"><div style="font-size:3.4em">🤫</div><b>휴대폰 카드를 눌러 역할을 확인하세요</b><p class="mute" style="margin-top:.4em">옆 사람에게 보여주면 반칙!</p></div>`;
       case 'night':{const n=pub.night||{};const sl=n.slots||[];
         const head=n.stage==='intro'?'고개를 숙이고 화면을 가려 주세요':n.stage==='done'?'모든 선택 완료! 고개를 들어 주세요':'모두 동시에 능력을 사용 중…';
@@ -1117,6 +1121,7 @@ const App={
       <div class="setrow"><span>🚓 경찰 수</span>${sel('police',[-1,0,1,2],o=>o<0?`자동 (${n>=18?2:n>=5?1:0}명)`:o+'명')}</div>
       <div class="setrow"><span>💉 의사 수</span>${sel('doctor',[-1,0,1,2],o=>o<0?`자동 (${n>=18?2:n>=4?1:0}명)`:o+'명')}</div>
       <div class="setrow"><span>📰 기자 수</span>${sel('reporter',[-1,0,1,2,3],o=>o<0?`자동 (${n>=18?2:n>=10?1:0}명)`:o+'명')}</div>
+      <div class="setrow"><span>🤥 거짓말쟁이 수</span>${sel('liar',[-1,0,1,2,3],o=>o<0?`자동 (${n>=18?2:n>=10?1:0}명)`:o+'명')}</div>
       <div class="setrow"><span>🔮 예언자 수</span>${sel('prophet',[-1,0,1,2,3],o=>o<0?`자동 (${n>=18?2:n>=10?1:0}명)`:o+'명')}</div>
       <div class="setrow"><span>🃏 광대 수</span>${sel('jester',[-1,0,1,2,3],o=>o<0?`자동 (${n>=18?2:n>=10?1:0}명)`:o+'명')}</div>
       <div class="setrow"><span>🌙 밤 제한시간 (항상 적용)</span>${sel('tNight',[30,45,60,90],o=>o+'초')}</div>
@@ -1181,13 +1186,14 @@ const App={
     if(ph==='night'){
       const n=pub.night||{};const others=alive.filter(p=>p.id!==me.id);const stg=n.stage;
       const banner=`<div class="info blue" style="text-align:center;font-weight:800">🌙 ${pub.day}번째 밤 · ${stg==='intro'?'고개를 숙이고 화면을 가려 주세요':stg==='done'?'모든 선택 완료 · 곧 아침':'조용히 휴대폰으로 선택하세요'}</div>`;
-      const actor=['mafia','police','doctor','reporter'].includes(me.role);
+      const actor=['mafia','police','doctor','reporter','liar'].includes(me.role);
       if(actor&&stg==='open'){
         const T={mafia:['🔪','var(--red2)','죽일 사람 1명을 고르세요','동료 마피아는 고를 수 없어요. 같은 사람을 여럿이 고르면 그 한 명만 죽어요.'],
           police:['🚓','var(--blue)','정체를 조사할 사람 1명을 고르세요','다른 경찰은 제외돼요. 결과는 모든 선택이 끝나면 이 화면에서 바로 확인해요.'],
-          doctor:['💉','var(--sky)',`살릴 사람 ${me.q}명을 고르세요`,'나 자신도 고를 수 있어요.'+(me.q>1?' 다른 의사가 없어서 마피아 수만큼 살릴 수 있어요.':'')],
+          doctor:['💉','var(--sky)',`살릴 사람을 최대 ${me.q}명 고르세요`,'나 자신도 고를 수 있어요. 마피아가 노린 사람이 포함되면 살아나요.'],
+          liar:['🤥','#9be564',`속일 사람을 최대 ${me.q}명 고르세요`,'나 자신도 고를 수 있어요. 경찰·기자가 고른 사람을 조사하면 결과가 뒤집혀요 (마피아 ↔ 시민). 광대는 효과가 없어요.'],
           reporter:['📰','var(--gold)','취재할 사람 1명을 고르세요','내일 아침 그 사람의 직업이 모두에게 공개돼요. 기자 본인은 공개되지 않아요.']}[me.role];
-        const pool=me.role==='doctor'?alive:(me.role==='police'||me.role==='mafia')?alive.filter(p=>p.id!==me.id&&!(me.team||[]).includes(p.id)):others;const sel=me.myPick||[];
+        const pool=(me.role==='doctor'||me.role==='liar')?alive:(me.role==='police'||me.role==='mafia')?alive.filter(p=>p.id!==me.id&&!(me.team||[]).includes(p.id)):others;const sel=me.myPick||[];
         return `${banner}<div><div class="sec-title" style="color:${T[1]}">${T[0]} ${T[2]}</div><div class="sec-sub">${T[3]}</div></div>
           <div class="plist">${pool.map(p=>`<button class="pbtn ${sel.includes(p.id)?'sel '+(me.role==='mafia'?'red':''):''}" data-act="mpick" data-id="${p.id}" style="--h:${p.hue}">${avHTML(p)}<span class="nm"><span class="nb">${p.dn}</span>${esc(p.name)}</span></button>`).join('')}</div>
           <button class="btn ${me.locked?'gold':(me.role==='mafia'?'red':'')} block lockbtn" data-act="mlock" ${sel.length?'':'disabled'}>${me.locked?'✅ 결정 완료! (누르면 취소)':`✅ 결정 완료 (${sel.length}/${me.q}명 선택)`}</button>
@@ -1196,7 +1202,7 @@ const App={
         if(me.role==='police'){const today=(me.policeLog||[]).filter(l=>l.day===pub.day);
           return `${banner}<div class="sec-title" style="color:var(--blue)">🚓 조사 결과</div>${today.map(l=>{const r=ROLES[l.role];return `<div class="info ${l.role==='mafia'?'red':'blue'}" style="display:flex;gap:12px;align-items:center">${avHTML({hue:l.hue,avatar:l.avatar},48)}<div><b>${l.dn}번 ${esc(l.name)}</b> 님의 정체는<br><b style="font-size:20px;color:${r.c}">${r.em} ${r.name}</b></div></div>`}).join('')||'<div class="info">이번 밤에는 조사하지 못했어요.</div>'}${this.policeLogHTML((me.policeLog||[]).filter(l=>l.day!==pub.day))}`}
         const sel=(me.myPick||[]).map(P).filter(Boolean);
-        return `${banner}<div class="bigstate"><div class="e">✅</div><h3>${me.role==='mafia'?'선택했어요':me.role==='doctor'?'지켜요':'취재해요'}: ${sel.map(t=>esc(t.name)).join(', ')||'없음'}</h3><p>조용히 기다려 주세요. 곧 아침이에요.</p></div>`}
+        return `${banner}<div class="bigstate"><div class="e">✅</div><h3>${me.role==='mafia'?'선택했어요':me.role==='doctor'?'지켜요':me.role==='liar'?'속여요':'취재해요'}: ${sel.map(t=>esc(t.name)).join(', ')||'없음'}</h3><p>조용히 기다려 주세요. 곧 아침이에요.</p></div>`}
       if(stg==='intro')return `${banner}<div class="bigstate"><div class="e">🙈</div><h3>고개를 숙이고 화면을 가리세요</h3><p>잠시 후 능력을 사용할 수 있어요.</p></div>`;
       if(stg==='done')return `${banner}<div class="bigstate"><div class="e">🌅</div><h3>밤이 끝났어요</h3><p>조용히 기다려 주세요.</p></div>`;
       return `${banner}<div><div class="sec-title">${me.role==='prophet'?'🔮 예언을 확인하세요':'😴 능력이 없는 밤이에요'}</div><div class="sec-sub">${me.role==='prophet'?'위쪽 예언 카드에 오늘 밤의 세 사람이 적혀 있어요. 아래는 수상해 보이는 사람을 찍어 두는 용도예요 (결과에는 영향 없음).':'고개를 숙이고 조용히 기다리세요. 아래에서 수상해 보이는 사람을 찍어 두세요 (결과에는 영향 없음).'}</div></div>
