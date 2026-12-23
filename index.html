@@ -1103,8 +1103,7 @@ const App={
         return `<div class="panel" style="text-align:center;background:${w?'#0f4d40cc':'#5a0d18cc'}"><div style="font-size:3.6em">${w?'🏆':'🔪'}</div><div class="disp" style="font-size:2.2em">${w?'시민 팀 승리':'마피아 팀 승리'}</div><p style="margin-top:.4em;font-weight:700">${team.map(p=>esc(p.avatar)+' '+esc(p.name)).join(' · ')}</p></div>
         ${(pub.jesterWins||[]).length?`<div class="panel" style="text-align:center"><h4>🃏 광대 개인 승리</h4><p style="font-weight:800">${pub.jesterWins.map(j=>esc(j.name)+' ('+j.day+'일차)').join(' · ')}</p></div>`:''}
         <div class="panel"><h4>🔪 이번 판 마피아 팀</h4>${pub.players.filter(p=>p.role==='mafia'||p.role==='liar').map(p=>`<div class="setrow"><span>${esc(p.avatar)} ${esc(p.name)}${p.role==='liar'?' 🤥':''}</span><b style="color:${p.alive?'var(--red2)':'var(--gold)'}">${p.alive?'생존':p.cause==='vote'?'검거됨':'탈락'}</b></div>`).join('')}</div>
-        <button class="btn red" style="font-size:1.2em" data-act="rematch">▶ 같은 멤버로 바로 한 번 더</button>
-        <button class="btn" data-act="lobby">⚙️ 설정 바꾸고 다시 하기 (대기실)</button>`}
+        <button class="btn red" style="font-size:1.2em" data-act="lobby">🔁 같은 멤버로 다시 하기 <small>(QR · 인원 설정 화면으로)</small></button>`}
     }
     return '';
   },
@@ -1282,7 +1281,7 @@ const App={
   },
   vHostBar(pub){const live=!['lobby','end'].includes(pub.phase);
     return `<div class="hostbar">${live?`<button class="btn red ${pub.ready?'ready':''}" data-act="skip">${this.nextLabel(pub)} ▶</button>${pub.phase==='day'?'<button class="btn gold" data-act="draw">🎲 발언자</button>':''}${['morning','day'].includes(pub.phase)&&pub.lastNight?`<button class="btn gold" data-act="report">📰 기자 결과</button>`:''}${pub.timed?`<button class="btn" data-act="pause">${pub.paused?'▶':'⏸'}</button><button class="btn" data-act="add30">+30초</button>`:''}<button class="btn" data-act="qr">📱QR</button>`:''}
-      ${pub.phase==='end'?`<button class="btn red" data-act="rematch">▶ 같은 멤버로 한 번 더</button><button class="btn gold" data-act="lobby">⚙️ 대기실</button>`:''}
+      ${pub.phase==='end'?`<button class="btn red" data-act="lobby">🔁 같은 멤버로 다시 하기</button>`:''}
       <button class="btn" data-act="tts">${VO.on?'🎙️':'🔇'}</button>${live?`<button class="btn" data-act="lobby-confirm">🏠</button>`:''}</div>`},
   updTimers(){
     if(!this.pub)return;{const pn=this.pub.night;const r2=this.pub.paused?(pn&&pn.sremain)||0:Math.max(0,(this.sdlLocal||0)-Date.now());document.querySelectorAll('[data-stimer]').forEach(e=>{e.textContent=(this.pub.paused?'⏸ ':'')+Math.ceil(r2/1000)+'초';e.classList.toggle('low',r2<10000&&!this.pub.paused)})}const r=this.pub.paused?this.pub.remain:Math.max(0,this.deadlineLocal-Date.now());
